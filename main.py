@@ -262,11 +262,18 @@ def solve_one(n, givens, cons):
     for i, v in enumerate(givens):
         if v:
             dom[i] = 1 << (v - 1)
+            inq[i] = 1
+            stack.append(i)
         else:
-            dom[i] = (full & ~row_used[i // n] & ~col_used[i % n]
-                      & rng[lo[i]][hi[i]])
-        inq[i] = 1
-        stack.append(i)
+            d = (full & ~row_used[i // n] & ~col_used[i % n]
+                 & rng[lo[i]][hi[i]])
+            dom[i] = d
+            # only cells tighter than their chain bounds can push a
+            # neighbour further than the bounds already did
+            if (d & (d - 1) == 0 or (d & -d).bit_length() > lo[i]
+                    or d.bit_length() < hi[i]):
+                inq[i] = 1
+                stack.append(i)
     dirty = bytearray(b'\x01' * len(units))
     propagate(dom, stack, inq, peers, units, below, above, full,
               cell_units, dirty, list(range(len(units))))
