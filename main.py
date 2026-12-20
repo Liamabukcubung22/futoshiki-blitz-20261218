@@ -40,6 +40,12 @@ def tables(n):
             m |= 1 << (hi - 1)
             rng[lo][hi] = m
     cell_units = [(i // n, n + i % n) for i in range(n * n)]
+    # per-domain-value inequality masks, indexed by the domain itself
+    above_min = [0] * (full + 1)
+    below_max = [0] * (full + 1)
+    for d in range(1, full + 1):
+        above_min[d] = above[(d & -d).bit_length()]
+        below_max[d] = below[d.bit_length()]
     # output template: digit slots separated by spaces, newline per row
     tmpl = bytearray()
     slots = []
@@ -50,8 +56,8 @@ def tables(n):
             slots.append(len(tmpl))
             tmpl.append(48)
         tmpl.append(10)
-    t = (full, peers, units, below, above, rng, bytes(tmpl), slots,
-         cell_units)
+    t = (full, peers, units, below_max, above_min, rng, bytes(tmpl),
+         slots, cell_units)
     _TABLES[n] = t
     return t
 
@@ -90,8 +96,8 @@ def propagate(dom, stack, inq, peers, units, below, above, full,
                             dlist.append(cu)
             # inequality bounds: smaller neighbours stay below max(d),
             # greater neighbours stay above min(d)
-            lo_mask = above[(d & -d).bit_length()]
-            hi_mask = below[d.bit_length()]
+            lo_mask = above[d]
+            hi_mask = below[d]
             for j in greater[i]:
                 jd = dom[j]
                 nj = jd & lo_mask
@@ -167,41 +173,55 @@ SMALLER = []
 
 
 def search(dom, peers, units, below, above, full, degree, cell_units):
-    # MRV branch; dom is already propagated. Returns solved dom or None.
-    best = -1
-    best_pc = 99
-    best_deg = -1
-    for i, d in enumerate(dom):
-        if d & (d - 1):
-            pc = d.bit_count()
-            if pc < best_pc or (pc == best_pc and degree[i] > best_deg):
-                best = i
-                best_pc = pc
-                best_deg = degree[i]
-                if pc == 2 and best_deg >= 4:
-                    break
-    if best < 0:
-        return dom
-    d = dom[best]
-    while d:
-        bit = d & -d
-        d ^= bit
-        nd = dom[:]
-        nd[best] = bit
-        inq = bytearray(len(dom))
-        inq[best] = 1
-        dirty = bytearray(len(units))
+    # Branch on the cell with the fewest candidates, probing every value
+    # through propagation first: a value that contradicts is eliminated
+    # without a subtree, a lone survivor is forced, and survivors are
+    # tried in order of the total candidates they leave behind.
+    # dom is already propagated. Returns the solved dom or None.
+    while True:
+        best = -1
+        best_pc = 99
+        best_deg = -1
+        for i, d in enumerate(dom):
+            if d & (d - 1):
+                pc = d.bit_count()
+                if pc < best_pc or (pc == best_pc and degree[i] > best_deg):
+                    best = i
+                    best_pc = pc
+                    best_deg = degree[i]
+        if best < 0:
+            return dom
         ru, cu = cell_units[best]
-        dirty[ru] = 1
-        dirty[cu] = 1
-        if propagate(nd, [best], inq, peers, units, below, above, full,
-                     cell_units, dirty, [ru, cu]):
+        cands = []
+        d = dom[best]
+        while d:
+            bit = d & -d
+            d ^= bit
+            nd = dom[:]
+            nd[best] = bit
+            inq = bytearray(len(dom))
+            inq[best] = 1
+            dirty = bytearray(len(units))
+            dirty[ru] = 1
+            dirty[cu] = 1
+            if propagate(nd, [best], inq, peers, units, below, above,
+                         full, cell_units, dirty, [ru, cu]):
+                score = 0
+                for x in nd:
+                    score += x.bit_count()
+                cands.append((score, nd))
+        if not cands:
+            return None
+        if len(cands) == 1:
+            dom = cands[0][1]
+            continue
+        cands.sort(key=lambda t: t[0])
+        for _, nd in cands:
             r = search(nd, peers, units, below, above, full, degree,
                        cell_units)
             if r is not None:
                 return r
-    return None
-
+        return None
 
 def solve_one(n, givens, cons):
     global GREATER, SMALLER
