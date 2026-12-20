@@ -8,8 +8,12 @@ inequality honoured).
 
 Bitmask candidate domains per cell with queue-driven propagation — a solved
 cell leaves its row and column, each inequality pushes the other cell's
-bound through empty cells, hidden singles collapse rows and columns — then
-branching on the cell with the fewest remaining candidates.
+bound through empty cells, hidden singles collapse the rows and columns
+that changed, and the longest inequality chains bound every cell before
+search starts. Branching picks the cell with the fewest candidates and
+probes every value through propagation first: a contradicting value is
+eliminated without a subtree, a lone survivor is forced, and survivors
+are tried in order of the total candidates they leave behind.
 
 ## Run it
 
